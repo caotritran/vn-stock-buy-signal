@@ -1,0 +1,100 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vnstock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-vnstock}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vnstock}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    entrypoint: ["/app/docker-entrypoint-backend.sh"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://vnstock:change-me@db:5432/vnstock}
+      SMTP_HOST: ${SMTP_HOST:-mailhog}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-alerts@vn-stock-buy-signal.local}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me}
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-random-string}
+      DASHBOARD_BASE_URL: ${DASHBOARD_BASE_URL:-http://localhost:8080}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  scheduler:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    entrypoint: ["/app/docker-entrypoint-scheduler.sh"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://vnstock:change-me@db:5432/vnstock}
+      SMTP_HOST: ${SMTP_HOST:-mailhog}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-alerts@vn-stock-buy-signal.local}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      DASHBOARD_BASE_URL: ${DASHBOARD_BASE_URL:-http://localhost:8080}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - internal
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    networks:
+      - internal
+
+  # Dev/test-only SMTP catcher. Web UI at http://localhost:8025.
+  # Remove this service (and repoint SMTP_HOST) once you configure a real
+  # SMTP provider for production use.
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+    networks:
+      - internal
+
+volumes:
+  db_data:
+
+networks:
+  internal:

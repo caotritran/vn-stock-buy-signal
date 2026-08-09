@@ -1,0 +1,61 @@
+.layer-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.layer-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  font-size: 0.65rem;
+  font-weight: 600;
+  cursor: default;
+  border: 1px solid transparent;
+}
+
+.layer-dot--pass {
+  background-color: #d7f5e0;
+  color: #1a7a3d;
+  border-color: #9fe0b6;
+}
+
+.layer-dot--fail {
+  background-color: #fbe3e3;
+  color: #a32626;
+  border-color: #f3b3b3;
+}
+
+.layer-dot--unknown {
+  background-color: #eee;
+  color: #999;
+  border-color: #ddd;
+}
+
+.buy-signal {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-left: 0.25rem;
+}
+
+.buy-signal--yes {
+  background-color: #1a7a3d;
+  color: #fff;
+}
+
+.buy-signal--no {
+  background-color: #f0f0f0;
+  color: #999;
+}
+
+.buy-signal--unknown {
+  background-color: #f0f0f0;
+  color: #bbb;
+}

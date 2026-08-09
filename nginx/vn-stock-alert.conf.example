@@ -1,0 +1,49 @@
+# Example nginx HOST config for the VN Stock Buy-Signal Alert app.
+#
+# This file is NOT applied automatically and does NOT run inside Docker.
+# The project's docker-compose.yml deliberately does not include an nginx
+# service — nginx runs on the HOST machine, and this file shows how to
+# proxy_pass from your real domain into the Docker containers' published
+# ports (backend :8000, frontend :8080 by default — see .env / BACKEND_PORT
+# and FRONTEND_PORT).
+#
+# Install:
+#   sudo cp vn-stock-alert.conf.example /etc/nginx/sites-available/vn-stock-alert.conf
+#   sudo ln -s /etc/nginx/sites-available/vn-stock-alert.conf /etc/nginx/sites-enabled/
+#   # edit server_name below to your real domain, then:
+#   sudo nginx -t && sudo systemctl reload nginx
+#
+# TLS via certbot (Let's Encrypt), run on the HOST after the server block
+# below is live and DNS points at this host:
+#   sudo certbot --nginx -d stock-alert.yourdomain.com
+# certbot will rewrite this file in-place to add the 443 server block and
+# redirect. You do not need to hand-write the TLS block yourself.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name stock-alert.yourdomain.com;
+
+    # Backend API — matches the FastAPI app's routes (/watchlist, /prices,
+    # /signals, /run-now, /health). The frontend's own nginx container also
+    # proxies /api/ internally to the backend service name, but requests
+    # arriving here from the public internet hit the HOST nginx first.
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Everything else -> the frontend static SPA container.
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
