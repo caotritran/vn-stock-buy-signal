@@ -5,12 +5,14 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
+import type { MouseHandlerDataParam } from 'recharts'
 import type { PriceHistory, PriceRange, Signal, WatchlistItem } from '../api/types'
 import { SYSTEM_DEFAULTS } from '../api/types'
 import { getPrices } from '../api/prices'
@@ -89,6 +91,17 @@ function SignalDot(props: {
   )
 }
 
+interface MeasurePoint {
+  index: number
+  date: string
+  close: number
+}
+
+function calendarDaysBetween(dateA: string, dateB: string): number {
+  const msPerDay = 24 * 60 * 60 * 1000
+  return Math.round((new Date(dateB).getTime() - new Date(dateA).getTime()) / msPerDay)
+}
+
 export default function SymbolDetailPage() {
   const { symbol = '' } = useParams<{ symbol: string }>()
   const [range, setRange] = useState<PriceRange>('6m')
@@ -104,6 +117,14 @@ export default function SymbolDetailPage() {
 
   const [backfilling, setBackfilling] = useState(false)
   const [backfillMessage, setBackfillMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const [measureMode, setMeasureMode] = useState(false)
+  // At most 2 points: [start] while picking the end, [start, end] once done.
+  // Kept as a single array (rather than separate start/end state) so each
+  // click's "reset vs. extend" decision is made entirely inside the
+  // functional setState updater, always against the latest state — never
+  // against a stale closure value from the click handler's own scope.
+  const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([])
 
   useEffect(() => {
     let cancelled = false
@@ -185,6 +206,38 @@ export default function SymbolDetailPage() {
     [priceData, signals],
   )
 
+  function toggleMeasureMode() {
+    setMeasureMode((on) => !on)
+    setMeasurePoints([])
+  }
+
+  function handleChartClick(state: MouseHandlerDataParam) {
+    if (!measureMode) return
+    const rawIndex = state.activeTooltipIndex
+    if (rawIndex === undefined || rawIndex === null) return
+    const index = typeof rawIndex === 'number' ? rawIndex : Number(rawIndex)
+    if (Number.isNaN(index)) return
+    const point = chartData[index]
+    if (!point) return
+    const clicked: MeasurePoint = { index, date: point.date, close: point.close }
+
+    setMeasurePoints((prev) => (prev.length >= 2 ? [clicked] : [...prev, clicked]))
+  }
+
+  const measureStart = measurePoints[0] ?? null
+  const measureEnd = measurePoints.length >= 2 ? measurePoints[1] : null
+
+  const measureResult = useMemo(() => {
+    if (!measureStart || !measureEnd) return null
+    const [from, to] = measureStart.index <= measureEnd.index
+      ? [measureStart, measureEnd]
+      : [measureEnd, measureStart]
+    const pctChange = from.close !== 0 ? ((to.close - from.close) / from.close) * 100 : null
+    const tradingDays = to.index - from.index
+    const calendarDays = calendarDaysBetween(from.date, to.date)
+    return { from, to, pctChange, tradingDays, calendarDays }
+  }, [measureStart, measureEnd])
+
   return (
     <div className="page">
       <div className="page__header">
@@ -216,13 +269,45 @@ export default function SymbolDetailPage() {
       {!priceLoading && !priceError && chartData.length > 0 && (
         <>
           <div className="chart-card">
-            <h3>Giá đóng cửa (nghìn VNĐ)</h3>
+            <div className="page__header" style={{ marginBottom: 0 }}>
+              <h3 style={{ margin: 0 }}>Giá đóng cửa (nghìn VNĐ)</h3>
+              <button
+                className={`btn btn--small ${measureMode ? 'btn--primary' : 'btn--secondary'}`}
+                onClick={toggleMeasureMode}
+              >
+                📏 {measureMode ? 'Đang đo (bấm để tắt)' : 'Đo lường'}
+              </button>
+            </div>
             <p className="chart-caption">
               🔴 Chấm đỏ đánh dấu ngày tín hiệu mua được trigger — dùng để đối chiếu diễn biến giá
               sau đó với tín hiệu trong quá khứ.
+              {measureMode && !measureResult && (
+                <>
+                  {' '}
+                  📏 Bấm điểm bắt đầu, rồi bấm điểm kết thúc trên chart để đo % biến động và số
+                  ngày giữa 2 mốc.
+                </>
+              )}
             </p>
+            {measureResult && (
+              <div className="chart-caption" style={{ fontWeight: 600 }}>
+                📏 {measureResult.from.date} ({formatNumber(measureResult.from.close)}) →{' '}
+                {measureResult.to.date} ({formatNumber(measureResult.to.close)}):{' '}
+                <span style={{ color: (measureResult.pctChange ?? 0) >= 0 ? '#16a34a' : '#dc2626' }}>
+                  {measureResult.pctChange !== null
+                    ? `${measureResult.pctChange >= 0 ? '+' : ''}${measureResult.pctChange.toFixed(2)}%`
+                    : 'N/A'}
+                </span>{' '}
+                trong {measureResult.tradingDays} phiên ({measureResult.calendarDays} ngày). Bấm lại
+                trên chart để đo mốc khác.
+              </div>
+            )}
             <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={chartData}>
+              <LineChart
+                data={chartData}
+                onClick={handleChartClick}
+                style={{ cursor: measureMode ? 'crosshair' : undefined }}
+              >
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={30} />
                 <YAxis
@@ -242,6 +327,33 @@ export default function SymbolDetailPage() {
                     'Giá đóng cửa',
                   ]}
                 />
+                {measureStart && (
+                  <ReferenceArea
+                    x1={measureStart.date}
+                    x2={(measureEnd ?? measureStart).date}
+                    fill="#2563eb"
+                    fillOpacity={0.12}
+                    stroke="#2563eb"
+                    strokeOpacity={0.4}
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
+                {measureStart && (
+                  <ReferenceLine
+                    x={measureStart.date}
+                    stroke="#2563eb"
+                    strokeDasharray="4 2"
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
+                {measureEnd && (
+                  <ReferenceLine
+                    x={measureEnd.date}
+                    stroke="#2563eb"
+                    strokeDasharray="4 2"
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
                 <Line
                   type="monotone"
                   dataKey="close"
